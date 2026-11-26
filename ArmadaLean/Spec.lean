@@ -3,6 +3,8 @@
   `scripts/convert_spec.py`.
 -/
 import ArmadaLean.Spec.BoundParams
+import ArmadaLean.Spec.Cctp.Binding
+import ArmadaLean.Spec.Cctp.Invariants
 import ArmadaLean.Spec.Fee
 import ArmadaLean.Spec.Field
 import ArmadaLean.Spec.Merkle

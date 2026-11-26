@@ -45,6 +45,8 @@ import ArmadaLean.Cctp.HubYield
 import ArmadaLean.Cctp.HubGasless
 import ArmadaLean.Cctp.System
 import ArmadaLean.Cctp.NonVacuity
+import ArmadaLean.Cctp.Invariants
+import ArmadaLean.Cctp.Binding
 -- Nitro protocol specification (S1 ForceMove, S2 Nitro, S3 SATP); see docs/nitro-theorems.md
 import ArmadaLean.Nitro.Address
 import ArmadaLean.Nitro.Outcome

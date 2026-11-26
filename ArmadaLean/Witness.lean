@@ -3,6 +3,7 @@
   `scripts/convert_spec.py`.
 -/
 import ArmadaLean.Witness.BoundParams
+import ArmadaLean.Witness.Cctp.Binding
 import ArmadaLean.Witness.Fee
 import ArmadaLean.Witness.Merkle
 import ArmadaLean.Witness.Nitro.Lemmas
