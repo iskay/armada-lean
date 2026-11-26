@@ -12,6 +12,7 @@
   step is the machine's own step, checked by the kernel.
 -/
 import ArmadaLean.Cctp.System
+import ArmadaLean.Cctp.Binding
 
 namespace ArmadaLean.Cctp.NonVacuity
 
@@ -295,5 +296,125 @@ theorem inbound_shield_can_be_delivered :
     ∃ σ : System C, (system C).Reachable σ ∧ σ.hub.current.hub.pool.held ⟨usdc⟩ = 100 ∧
       σ.hub.current.ledger.balance usdc hubPool = 100 ∧ σ.hub.current.hub.pool.live ⟨usdc⟩ ≠ [] :=
   ⟨σ4, reach4, delivered4⟩
+
+/-! ### An accepted atomic unshield and a local payout
+
+The evidence records of `ArmadaLean.Cctp.Binding` are inhabited: the hub of the run above, with
+a degenerate key in every slot (neither binding statement depends on proof honesty) and 100
+USDC in the pool, accepts an atomic unshield and pays out a local unshield. -/
+
+/-- The hub of the non-vacuity run with a degenerate key in every slot and 100 USDC in the pool. -/
+def hw : HubChain :=
+  { h0 with
+    hub := { h0.hub with verificationKeys := fun _ => some .degenerate }
+    ledger := { L0 with balance := fun t h => if t = usdc ∧ (h = user ∨ h = hubPool) then 100 else 0 } }
+
+/-- The shape with one nullifier and one commitment. -/
+def shape11 : Shape := ⟨1, 1⟩
+
+/-- The bound parameters of the atomic unshield: a NORMAL unshield of 50 to the pool itself,
+    bound to recipient `user` on the client domain with `maxFee` 0. -/
+def bpA : BoundParams :=
+  ⟨0, some ⟨hubPool, 50⟩, none, cctpBinding user clientDom 0⟩
+
+/-- The atomic unshield transaction. -/
+def txA : HubTx C where
+  shape := shape11
+  pub := ⟨treeRoot TreeDepth [], hashBoundParams bpA, fun _ => .val 7,
+          fun _ => commitment hubPool ⟨usdc⟩ 50⟩
+  bp := bpA
+  kind := .normal
+  note := ⟨hubPool, usdc, 50⟩
+  contextOK := true
+  proof := ()
+
+/-- The burn the atomic unshield creates. -/
+def recA : BurnRecord where
+  id := ⟨1⟩
+  source := hubDom
+  dest := clientDom
+  destinationCaller := .clean router
+  requested := .standard
+  body := { burnToken := usdc, mintRecipient := .clean client, amount := 50,
+            messageSender := .clean hubPool, maxFee := 0, hookData := .unshield ⟨user, .val 0⟩ }
+  maxFee_lt := by decide
+
+/-- The atomic unshield passes the hub's per-transaction checks (degenerate key). -/
+theorem validA : txA.Valid hw.hub.pool hw.hub.verificationKeys user := by
+  refine ⟨rfl, (fun a h => by cases h), ?_, rfl, ?_, _, rfl, trivial⟩
+  · show treeRoot TreeDepth [] ∈ rootsAt genesisTrees 0
+    simp [rootsAt, genesisTrees]
+  · show (if UnshieldKind.normal = UnshieldKind.none then _ else _)
+    rw [if_neg (by decide)]
+    refine ⟨by decide, by intro n h; cases h; unfold p; decide, by decide, rfl, rfl⟩
+
+/-- The ledger after the pool approves the TokenMessenger for the unshield. -/
+def LA : Ledger := (hw.ledger.approve usdc hubPool hubTM 50).getD hw.ledger
+
+/-- The hub accepts the atomic unshield. -/
+theorem acceptedA : ∃ s', hw.AtomicUnshield user user txA clientDom user 0 (.val 0) recA [] s' := by
+  have hN : ∃ ps₁, nullifyTx hw.hub.pool txA = some ps₁ := by
+    simp only [nullifyTx, Option.map_eq_some_iff]
+    exact ⟨_, _, rfl, rfl⟩
+  obtain ⟨ps₁, hps₁⟩ := hN
+  refine ⟨?_, rfl, ?_⟩
+  rotate_left
+  refine ⟨⟨⟨false, false, false, false, false⟩, rfl, rfl⟩, ?_⟩
+  refine ⟨by decide, by decide, by decide, rfl, by decide, by decide, rfl, rfl, rfl, validA, by decide, ?_⟩
+  refine ⟨ps₁, hps₁, rfl, ?_⟩
+  refine ⟨LA, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
+  rotate_left
+  · refine ⟨rfl, rfl, rfl, rfl, by decide, rfl, by decide, by decide, Or.inl rfl, by decide, rfl,
+      trivial, _, rfl, ?_⟩
+    rfl
+  · refine ⟨⟨rfl, by simp [HubTx.newCommitments, txA]⟩, ?_⟩
+    dsimp only
+    exact rfl
+
+
+/-- The bound parameters of a local NORMAL unshield of 30 to `user`. -/
+def bpL : BoundParams := ⟨0, some ⟨user, 30⟩, none, .val 0⟩
+
+/-- The local unshield transaction. -/
+def txL : HubTx C where
+  shape := shape11
+  pub := ⟨treeRoot TreeDepth [], hashBoundParams bpL, fun _ => .val 8,
+          fun _ => commitment user ⟨usdc⟩ 30⟩
+  bp := bpL
+  kind := .normal
+  note := ⟨user, usdc, 30⟩
+  contextOK := true
+  proof := ()
+
+/-- The callback frame that changes nothing. -/
+def idFrame : Frame := fun s s' => s' = s
+
+/-- The local unshield passes the hub's per-transaction checks (degenerate key). -/
+theorem validL : txL.Valid hw.hub.pool hw.hub.verificationKeys user := by
+  refine ⟨rfl, (fun a h => by cases h), ?_, rfl, ?_, _, rfl, trivial⟩
+  · show treeRoot TreeDepth [] ∈ rootsAt genesisTrees 0
+    simp [rootsAt, genesisTrees]
+  · show (if UnshieldKind.normal = UnshieldKind.none then _ else _)
+    rw [if_neg (by decide)]
+    refine ⟨by decide, by intro n h; cases h; unfold p; decide, by decide, rfl, rfl⟩
+
+/-- The ledger after the pool pays the local unshield. -/
+def LL : Ledger := (hw.ledger.transfer usdc hubPool user 30).getD hw.ledger
+
+/-- The hub pays out the local unshield. -/
+theorem paidL : ∃ s', hw.PayOut idFrame txL s' := by
+  refine ⟨?_, by decide, { hw with ledger := LL }, Or.inl ⟨Or.inl rfl, LL, rfl, rfl⟩, ?_⟩
+  rotate_left
+  dsimp only
+  exact rfl
+
+/-- An accepted NORMAL atomic unshield, as evidence. -/
+noncomputable def atomicA : AcceptedAtomicNormal C :=
+  ⟨⟨hw, acceptedA.choose, user, user, txA, clientDom, user, 0, .val 0, recA, [], acceptedA.choose_spec⟩, rfl⟩
+
+/-- A paid local NORMAL unshield, as evidence. -/
+noncomputable def payoutL : LocalNormalPayout C :=
+  ⟨hw, paidL.choose, idFrame, user, txL, rfl, validL, paidL.choose_spec⟩
 
 end ArmadaLean.Cctp.NonVacuity

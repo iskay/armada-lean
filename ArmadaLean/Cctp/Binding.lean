@@ -55,7 +55,28 @@ theorem atomic_binding {C : Crypto} (a₁ a₂ : AcceptedAtomic C)
     (hSame : a₁.tx.pub.boundParamsHash = a₂.tx.pub.boundParamsHash) :
     a₁.burn.dest = a₂.burn.dest ∧ a₁.recipient = a₂.recipient ∧
       a₁.burn.body.maxFee = a₂.burn.body.maxFee ∧ a₁.burn.body.amount = a₂.burn.body.amount := by
-  sorry
+  obtain ⟨-, -, -, -, hK₁, -, -, -, -, hA₁, -, hV₁, -, -, -, -, -, -, -, hD₁, -, -, hB₁, -⟩ := a₁.accepted
+  obtain ⟨-, -, -, -, hK₂, -, -, -, -, hA₂, -, hV₂, -, -, -, -, -, -, -, hD₂, -, -, hB₂, -⟩ := a₂.accepted
+  obtain ⟨-, -, -, hH₁, hU₁, -⟩ := hV₁
+  obtain ⟨-, -, -, hH₂, hU₂, -⟩ := hV₂
+  rw [if_neg hK₁] at hU₁
+  rw [if_neg hK₂] at hU₂
+  obtain ⟨-, -, -, hBU₁, -⟩ := hU₁
+  obtain ⟨-, -, -, hBU₂, -⟩ := hU₂
+  have hbp : a₁.tx.bp = a₂.tx.bp := hashBoundParams_inj (hH₁.symm.trans (hSame.trans hH₂))
+  have hbind : cctpBinding a₁.recipient a₁.d a₁.maxFee = cctpBinding a₂.recipient a₂.d a₂.maxFee :=
+    hA₁.symm.trans ((congrArg BoundParams.adaptParams hbp).trans hA₂)
+  simp only [cctpBinding, Term.keccak, Term.hash.injEq, List.cons.injEq, Term.val.injEq,
+    true_and, and_true] at hbind
+  obtain ⟨hr, hd, hm⟩ := hbind
+  have hv : a₁.tx.note.value = a₂.tx.note.value := by
+    have := hBU₁.symm.trans ((congrArg BoundParams.unshield hbp).trans hBU₂)
+    simp only [Option.some.injEq, Unshield.mk.injEq] at this
+    exact this.2
+  refine ⟨?_, hr, ?_, ?_⟩
+  · rw [hD₁, hD₂]; cases h₁ : a₁.d; cases h₂ : a₂.d; simp_all
+  · rw [hB₁, hB₂]; exact hm
+  · rw [hB₁, hB₂]; exact hv
 
 /-- **No cross-path replay.** An accepted NORMAL atomic unshield and a NORMAL local payout on
     the same pool never share bound parameters: the atomic path binds the pool itself as the
@@ -65,6 +86,17 @@ theorem atomic_binding {C : Crypto} (a₁ a₂ : AcceptedAtomic C)
     them either way, and they are excluded. -/
 theorem no_cross_path_replay {C : Crypto} (a : AcceptedAtomicNormal C) (l : LocalNormalPayout C)
     (hPool : l.s.hub.self = a.s.hub.self) : l.tx.bp ≠ a.tx.bp := by
-  sorry
+  intro hbp
+  obtain ⟨-, -, -, -, hK₁, -, -, -, -, -, hNpk₁, hV₁, -⟩ := a.accepted
+  obtain ⟨-, -, -, -, hU₁, -⟩ := hV₁
+  obtain ⟨-, -, -, -, hU₂, -⟩ := l.valid
+  rw [if_neg hK₁] at hU₁
+  rw [if_neg (by rw [l.normal]; decide)] at hU₂
+  obtain ⟨-, -, -, hBU₁, -⟩ := hU₁
+  obtain ⟨-, -, -, hBU₂, -⟩ := hU₂
+  have h := hBU₂.symm.trans ((congrArg BoundParams.unshield hbp).trans hBU₁)
+  simp only [Option.some.injEq, Unshield.mk.injEq, HubTx.hashedNpk, a.normal, l.normal, reduceCtorEq,
+    if_false] at h
+  exact l.paid.1 (by rw [h.1, hNpk₁, hPool])
 
 end ArmadaLean.Cctp
