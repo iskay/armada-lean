@@ -9,7 +9,9 @@
   transaction publishes (`SpentBy`, `ArmadaLean.Cctp.HubTransact`). `cctp_inputs_live` says
   that under sound proofs and the ceremony key of the transaction's own shape, those are
   exactly the notes a real witness spends, and all of them were live. Stage C's solvency and
-  no-double-spend statements stand on it.
+  no-double-spend statements stand on it. `nullify_core` holds the argument;
+  `ArmadaLean.Cctp.HubInvariant` reuses it to show the invariants hold in every reachable
+  state of the honest-key machine.
 
   The invariants are the trunk's `RootsOfPrefixes` and `LeafLiveOrSpent` (armada-lean
   `f16c29b`, `PoolSafety.lean:545,2000`), restated over this model's user keys, and PR #1's
@@ -110,6 +112,77 @@ structure CeremonyAccepted (C : SoundCrypto) where
   ps' : PoolState
   nullified : nullifyTx ps tx = some ps'
 
+/-- The input entry `i` of a witness on tree `tn`. -/
+def inputEntry {N M : Nat} (tn : Nat) (w : TransactWitness N M) (i : Fin N) :
+    (Nat × Nat) × CommitmentPreimage :=
+  ((tn, w.leavesIndices i),
+    ⟨npk (masterPublicKey w.publicKey w.nullifyingKey) (w.randomIn i), w.token, w.valueIn i⟩)
+
+/-- What a transaction accepted under sound proofs and the ceremony key of its shape reveals,
+    on a pool with the invariants: a witness for its public record, every input live, every live
+    entry matching a published nullifier an input of the witness, and the nullification's
+    effect. -/
+theorem nullify_core (C : SoundCrypto) (a : CeremonyAccepted C) :
+    ∃ w : TransactWitness a.tx.shape.nullifiers a.tx.shape.commitments,
+      TransactCore C.crypto.sigOK w a.tx.pub ∧
+      (∀ i, inputEntry a.tx.bp.treeNumber w i ∈ a.ps.live w.token) ∧
+      (∀ t e, e ∈ a.ps.live t → SpentBy a.tx.bp.treeNumber (List.ofFn a.tx.pub.nullifiers) e →
+        t = w.token ∧ ∃ i, e = inputEntry a.tx.bp.treeNumber w i) ∧
+      ∃ spent', markSpent (a.ps.spent a.tx.bp.treeNumber) (List.ofFn a.tx.pub.nullifiers) = some spent' ∧
+        a.ps' = { a.ps with
+          spent := fun n => if n = a.tx.bp.treeNumber then spent' else a.ps.spent n,
+          live := fun t => (a.ps.live t).filter fun e =>
+            ¬ SpentBy a.tx.bp.treeNumber (List.ofFn a.tx.pub.nullifiers) e } := by
+  obtain ⟨ps, hInv, keys, caller, tx, hValid, hKey, ps', hNull⟩ := a
+  obtain ⟨-, -, hRoot, -, -, k, hk, hver⟩ := hValid
+  rw [hKey] at hk
+  cases hk
+  obtain ⟨pub, w, hpub, hC⟩ := C.sound _ _ _ hver
+  obtain rfl : pub = tx.pub := PublicInputs.ofTransact_inj hpub
+  obtain ⟨hroots⟩ := hInv.roots
+  obtain ⟨hleaves⟩ := hInv.leaves
+  obtain ⟨_, ih2, _, _, _⟩ := hInv.liveSpent
+  have hN := hNull
+  simp only [nullifyTx, Option.map_eq_some_iff] at hN
+  obtain ⟨spent', hMark, hps'⟩ := hN
+  obtain ⟨_, hfresh⟩ := owned_no_double_spend hMark
+  set tn := tx.bp.treeNumber with htn
+  have hlive : ∀ i, inputEntry tn w i ∈ ps.live w.token := by
+    intro i
+    obtain ⟨ls, ⟨tl, htl⟩, hr⟩ := hroots tn _ hRoot
+    have hm := hC.merkle i
+    rw [hr] at hm
+    have hget := MerkleProof.opens_treeRoot hm
+    have hsome := getElem?_eq_some_of_getD ls _ emptyLeaf (by
+      rw [hget]
+      exact Ne.symm (emptyLeaf_ne_hashCommitment ⟨npk (masterPublicKey w.publicKey w.nullifyingKey)
+        (w.randomIn i), w.token, w.valueIn i⟩))
+    rw [hget] at hsome
+    obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp hsome
+    have hleaf : (ps.leavesAt' tn)[w.leavesIndices i]? = some (hashCommitment
+        ⟨npk (masterPublicKey w.publicKey w.nullifyingKey) (w.randomIn i), w.token,
+          w.valueIn i⟩) := by
+      rw [← htl, List.getElem?_append_left hlt]
+      exact hsome
+    rcases hleaves tn _ _ hleaf with hlv | ⟨nk, ⟨pk, r, hnpk⟩, hsp⟩
+    · exact hlv
+    · exfalso
+      have hmpk := (Term.hash2_inj hnpk).1
+      have hk : Term.val w.nullifyingKey = Term.val nk := (Term.hash3_inj hmpk).2.2
+      rw [← hk, ← hC.nullifiers i] at hsp
+      exact hfresh _ (List.mem_ofFn.mpr ⟨i, rfl⟩) hsp
+  refine ⟨w, hC, hlive, ?_, spent', hMark, hps'.symm⟩
+  rintro t ⟨⟨etn, epos⟩, epre⟩ he ⟨hetn, nk, ⟨pk, r, hnpk⟩, hnul⟩
+  simp only at hetn hnul
+  subst hetn
+  obtain ⟨i, hi⟩ := List.mem_ofFn.mp hnul
+  rw [hC.nullifiers i] at hi
+  obtain ⟨hk, hpos⟩ := nullifier_inj hi
+  subst hpos
+  obtain ⟨htok, hpre⟩ := ih2 _ _ _ _ _ _ he (hlive i)
+  exact ⟨htok, i, by rw [hpre]; rfl⟩
+
+
 /-- **Refinement.** Take a pool that satisfies the invariants and a transaction the hub accepts
     against it under the ceremony key of the transaction's own shape, with sound proofs. Then a
     real witness satisfying the circuit's core constraints stands behind the proof, every note
@@ -137,60 +210,11 @@ theorem cctp_inputs_live (C : SoundCrypto) (a : CeremonyAccepted C) :
         congr 1; funext x
         by_cases hxn : x = n <;> simp [hxn]
       · cases h
-  obtain ⟨-, -, hRoot, -, -, k, hk, hver⟩ := a.valid
-  rw [a.key] at hk
-  cases hk
-  obtain ⟨pub, w, hpub, hC⟩ := C.sound _ _ _ hver
-  obtain rfl : pub = a.tx.pub := PublicInputs.ofTransact_inj hpub
-  obtain ⟨hroots⟩ := a.inv.roots
-  obtain ⟨hleaves⟩ := a.inv.leaves
-  obtain ⟨_, ih2, _, _, ih5⟩ := a.inv.liveSpent
-  have hN := a.nullified
-  simp only [nullifyTx, Option.map_eq_some_iff] at hN
-  obtain ⟨spent', hMark, hps'⟩ := hN
-  obtain ⟨hpw, hfresh⟩ := owned_no_double_spend hMark
+  obtain ⟨w, hC, hlive, hmatch, spent', hMark, hps'⟩ := nullify_core C a
+  obtain ⟨-, -, -, -, ih5⟩ := a.inv.liveSpent
+  obtain ⟨hpw, -⟩ := owned_no_double_spend hMark
   have hne := ofFn_pairwise_ne_any a.tx.pub.nullifiers hpw
   set tn := a.tx.bp.treeNumber with htn
-  -- every input of the witness is live
-  have hlive : ∀ i, ((tn, w.leavesIndices i),
-      (⟨npk (masterPublicKey w.publicKey w.nullifyingKey) (w.randomIn i), w.token, w.valueIn i⟩ :
-        CommitmentPreimage)) ∈ a.ps.live w.token := by
-    intro i
-    obtain ⟨ls, ⟨tl, htl⟩, hr⟩ := hroots tn _ hRoot
-    have hm := hC.merkle i
-    rw [hr] at hm
-    have hget := MerkleProof.opens_treeRoot hm
-    have hsome := getElem?_eq_some_of_getD ls _ emptyLeaf (by
-      rw [hget]
-      exact Ne.symm (emptyLeaf_ne_hashCommitment ⟨npk (masterPublicKey w.publicKey w.nullifyingKey)
-        (w.randomIn i), w.token, w.valueIn i⟩))
-    rw [hget] at hsome
-    obtain ⟨hlt, _⟩ := List.getElem?_eq_some_iff.mp hsome
-    have hleaf : (a.ps.leavesAt' tn)[w.leavesIndices i]? = some (hashCommitment
-        ⟨npk (masterPublicKey w.publicKey w.nullifyingKey) (w.randomIn i), w.token,
-          w.valueIn i⟩) := by
-      rw [← htl, List.getElem?_append_left hlt]
-      exact hsome
-    rcases hleaves tn _ _ hleaf with hlv | ⟨nk, ⟨pk, r, hnpk⟩, hsp⟩
-    · exact hlv
-    · exfalso
-      have hmpk := (Term.hash2_inj hnpk).1
-      have hk : Term.val w.nullifyingKey = Term.val nk := (Term.hash3_inj hmpk).2.2
-      rw [← hk, ← hC.nullifiers i] at hsp
-      exact hfresh _ (List.mem_ofFn.mpr ⟨i, rfl⟩) hsp
-  -- a live entry matching a published nullifier is a witness input
-  have hmatch : ∀ t e, e ∈ a.ps.live t → SpentBy tn (List.ofFn a.tx.pub.nullifiers) e →
-      t = w.token ∧ e ∈ transactSpentPositions tn w := by
-    rintro t ⟨⟨etn, epos⟩, epre⟩ he ⟨hetn, nk, ⟨pk, r, hnpk⟩, hnul⟩
-    simp only at hetn hnul
-    subst hetn
-    obtain ⟨i, hi⟩ := List.mem_ofFn.mp hnul
-    rw [hC.nullifiers i] at hi
-    obtain ⟨hk, hpos⟩ := nullifier_inj hi
-    subst hpos
-    obtain ⟨htok, hpre⟩ := ih2 _ _ _ _ _ _ he (hlive i)
-    refine ⟨htok, List.mem_ofFn.mpr ⟨i, ?_⟩⟩
-    rw [hpre]
   have hnodup : (transactSpentPositions tn w).Nodup := by
     refine ofFn_nodup_of_ne_any _ fun i j hij heq => hne i j hij ?_
     rw [hC.nullifiers i, hC.nullifiers j]
@@ -206,13 +230,15 @@ theorem cctp_inputs_live (C : SoundCrypto) (a : CeremonyAccepted C) :
     exact ⟨rfl, w.nullifyingKey, ⟨w.publicKey, w.randomIn i, rfl⟩,
       List.mem_ofFn.mpr ⟨i, (hC.nullifiers i)⟩⟩
   refine ⟨w, hC, ⟨rest, hrest, ?_⟩, ?_⟩
-  · rw [removeAll_eq_filter (ih5 w.token) hrest, ← hps']
+  · rw [removeAll_eq_filter (ih5 w.token) hrest, hps']
     apply List.filter_congr
     intro e he
     simp only [decide_eq_decide]
-    exact ⟨fun h hw => h (hspentby e hw), fun h hs => h (hmatch _ e he hs).2⟩
+    refine ⟨fun h hw => h (hspentby e hw), fun h hs => h ?_⟩
+    obtain ⟨-, i, rfl⟩ := hmatch _ e he hs
+    exact List.mem_ofFn.mpr ⟨i, rfl⟩
   · intro t ht
-    rw [← hps']
+    rw [hps']
     apply List.filter_eq_self.mpr
     intro e he
     simp only [decide_eq_true_eq]
