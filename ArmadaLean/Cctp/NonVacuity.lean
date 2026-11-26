@@ -153,9 +153,10 @@ def σ0 : System C where
   iris := ⟨0, []⟩
   now := 0
 
-/-- The concrete system is an initial state of the machine. -/
-theorem init0 : (system C).init σ0 := by
-  refine ⟨rfl, ?_, rfl, ?_⟩
+/-- The concrete system is an initial state of the machine, under every key policy (its hub holds
+    no key). -/
+theorem init0 {P : KeyPolicy} : (system C P).init σ0 := by
+  refine ⟨rfl, ?_, (fun _ _ h => by cases h), rfl, ?_⟩
   · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, ?_, rfl, ?_,
       rfl, rfl, rfl, rfl, ?_⟩
     · intro h; simp [σ0, h0, L0, yield0, usdc, vault]
@@ -246,15 +247,15 @@ def h1 : HubChain :=
 
 /-- The relay through the hub router succeeds: Circle mints to the pool and the shield handler
     credits the note. -/
-theorem hubStep : HubChain.Step σ3.ctx h0 tx4 h1 := by
+theorem hubStep {P : KeyPolicy} : HubChain.Step P σ3.ctx h0 tx4 h1 := by
   refine ⟨0, ?_⟩
-  show h0.Relay (hubFrame (C := C) σ3.ctx 0) σ3.ctx.iris σ3.ctx.now router att [leg0] h1
+  show h0.Relay (hubFrame (C := C) P σ3.ctx 0) σ3.ctx.iris σ3.ctx.now router att [leg0] h1
   refine ⟨⟨router, hubMT, hubTM⟩, rfl, rfl, rfl, ?_, hubCC1, hubL1, ?_, rec1.body, rfl, ?_⟩
   · intro g h; cases h
   · refine ⟨⟨List.mem_singleton.mpr rfl, rfl, rfl, Or.inr rfl, by simp [h0, circleAt], rfl⟩, ?_⟩
     exact ⟨Or.inl rfl, rfl, usdc, rfl, by decide, hubL1, rfl, Or.inl ⟨rfl, rfl⟩, rfl⟩
   · show hs1.HandleShield _ router _ _ _ _ _ _ h1
-    have hFee : hs1.InboundFee (hubFrame (C := C) σ3.ctx 0) router none 100 leg0 hs1 :=
+    have hFee : hs1.InboundFee (hubFrame (C := C) P σ3.ctx 0) router none 100 leg0 hs1 :=
       ⟨false, rfl, ⟨rfl, rfl, rfl⟩, hubL1, rfl, Or.inr ⟨Or.inl rfl, rfl⟩⟩
     refine ⟨Or.inr rfl, by decide, [note], rfl, by decide, rfl, ⟨_, rfl, rfl⟩, by decide, by decide,
       by decide, ?_, by decide, rfl, rfl, hs1, InboundRun.cons hFee (InboundRun.nil hs1), rfl⟩
@@ -267,16 +268,16 @@ theorem hubStep : HubChain.Step σ3.ctx h0 tx4 h1 := by
 def σ4 : System C := { σ3 with hub := σ3.hub.submit tx4 h1 }
 
 /-- The system after the relay is reachable: shield, finalize, attest, relay. -/
-theorem reach4 : (system C).Reachable σ4 := by
+theorem reach4 {P : KeyPolicy} : (system C P).Reachable σ4 := by
   refine ⟨σ0, init0, ?_⟩
-  have s01 : System.Step σ0 σ1 := System.Step.clientTx σ0 clientDom ⟨c0, []⟩ tx1 c1 rfl (Or.inl step1)
-  have s12 : System.Step σ1 σ2 := System.Step.clientFinalize σ1 clientDom chain1 1 rfl
-  have s23 : System.Step σ2 σ3 := by
+  have s01 : System.Step P σ0 σ1 := System.Step.clientTx σ0 clientDom ⟨c0, []⟩ tx1 c1 rfl (Or.inl step1)
+  have s12 : System.Step P σ1 σ2 := System.Step.clientFinalize σ1 clientDom chain1 1 rfl
+  have s23 : System.Step P σ2 σ3 := by
     refine System.Step.attestBurn σ2 rec1 false att ⟨0, [att]⟩ ⟨rfl, rfl, ?_, by decide, by decide,
       ⟨Or.inr ⟨chain1.finalize 1, rfl, List.mem_singleton.mpr rfl⟩, by decide⟩, rfl⟩
     intro a ha
     simp [σ2, σ1, σ0, System.setClient] at ha
-  have s34 : System.Step σ3 σ4 := System.Step.hubTx σ3 tx4 h1 (Or.inl hubStep)
+  have s34 : System.Step P σ3 σ4 := System.Step.hubTx σ3 tx4 h1 (Or.inl hubStep)
   exact ((((Relation.ReflTransGen.refl).tail s01).tail s12).tail s23).tail s34
 
 /-- After the relay the hub pool holds the note: custody 100, real USDC balance 100, a live
@@ -287,13 +288,13 @@ theorem delivered4 :
   simp only [σ4, Chain.current_submit]
   decide
 
-/-- The machine has an initial state. -/
-theorem system_has_init : ∃ σ : System C, (system C).init σ := ⟨σ0, init0⟩
+/-- The machine has an initial state under every key policy. -/
+theorem system_has_init (P : KeyPolicy) : ∃ σ : System C, (system C P).init σ := ⟨σ0, init0⟩
 
 /-- An inbound shield can be delivered: some reachable state's hub pool holds a live note
     backed by real USDC. -/
-theorem inbound_shield_can_be_delivered :
-    ∃ σ : System C, (system C).Reachable σ ∧ σ.hub.current.hub.pool.held ⟨usdc⟩ = 100 ∧
+theorem inbound_shield_can_be_delivered (P : KeyPolicy) :
+    ∃ σ : System C, (system C P).Reachable σ ∧ σ.hub.current.hub.pool.held ⟨usdc⟩ = 100 ∧
       σ.hub.current.ledger.balance usdc hubPool = 100 ∧ σ.hub.current.hub.pool.live ⟨usdc⟩ ≠ [] :=
   ⟨σ4, reach4, delivered4⟩
 

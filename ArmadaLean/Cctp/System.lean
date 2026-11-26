@@ -11,13 +11,18 @@
   re-executes against the context of the reorg.
 
   Callback frames (model sheet v2.1 §5.0, decision RD-3 (a)). The hub's steps take a frame
-  (`Frame`). `hubFrame ctx n` is a frame of nesting depth at most `n`: depth zero changes
+  (`Frame`). `hubFrame P ctx n` is a frame of nesting depth at most `n`: depth zero changes
   nothing, depth `n + 1` is any sequence of hub transactions whose own frames have depth at
   most `n`. A step succeeds at some depth (`HubChain.Step`), so every finite nesting is
   covered, and the definition is plain recursion on `n`. A frame may run any hub
   transaction, not only those an untrusted callee could submit: a superset of the real
   behaviours, which keeps every safety statement sound. Client chains need no frames
   (`ArmadaLean.Cctp.Delivery`).
+
+  Key policy (model sheet v2.1 §15). The machine takes a `KeyPolicy`: the verification keys a
+  freshly deployed hub may hold and the owner's `setVerificationKey` may install, also inside
+  callback frames. `anyKey` is the adversarial owner (stage E, bug replays TRUST-02 and
+  DEBIT-01); `ceremonyOnly` is the honest-key machine of stage C.
 
   Environment limits read here: a ledger change never touches the vault's share token and
   never rewrites the chain's stored USDC (model sheet departure X-25); Iris attests only
@@ -37,6 +42,24 @@ namespace ArmadaLean.Cctp
 structure Ctx where
   iris : Iris
   now : Nat
+
+/-- Which verification key a slot may hold. -/
+abbrev KeyPolicy := Shape → VKey → Prop
+
+/-- Every key allowed: the adversarial owner. -/
+def anyKey : KeyPolicy := fun _ _ => True
+
+/-- Only the ceremony key of the slot's own shape. -/
+def ceremonyOnly : KeyPolicy := fun sh k => k = .ceremony sh
+
+/-- The keys a hub owner step installs are allowed by `P`. -/
+def HubOwnerOp.KeyOK (P : KeyPolicy) : HubOwnerOp → Prop
+  | .setVerificationKey sh k => P sh k
+  | _ => True
+
+/-- Every key in a hub's registry is allowed by `P`. -/
+def HubChain.KeysOK (P : KeyPolicy) (s : HubChain) : Prop :=
+  ∀ sh k, s.hub.verificationKeys sh = some k → P sh k
 
 /-! ### Hub chain transactions -/
 
@@ -85,8 +108,10 @@ inductive HubTxn (C : Crypto) where
 def HubChain.LedgerOpAllowed (s : HubChain) (op : LedgerOp) : Prop :=
   op.Allowed s.hub.usdc ∧ op.token ≠ s.yield.vault.self
 
-/-- One hub transaction's execution with callback frame `F` in context `ctx`. -/
-def HubChain.Exec {C : Crypto} (s : HubChain) (F : Frame) (ctx : Ctx) : HubTxn C → HubChain → Prop
+/-- One hub transaction's execution under key policy `P`, with callback frame `F`, in context
+    `ctx`. -/
+def HubChain.Exec {C : Crypto} (P : KeyPolicy) (s : HubChain) (F : Frame) (ctx : Ctx) :
+    HubTxn C → HubChain → Prop
   | .localShield caller integrator reqs legs => s.LocalShieldBatch F caller integrator reqs legs
   | .localTransact caller txs decoded => s.LocalTransactBatch F caller txs decoded
   | .atomicUnshield caller txOrigin tx d finalRecipient maxFee uniqueNonce rec decoded =>
@@ -104,7 +129,7 @@ def HubChain.Exec {C : Crypto} (s : HubChain) (F : Frame) (ctx : Ctx) : HubTxn C
   | .harvest => s.Harvest F ctx.now
   | .vaultOwner caller op => s.VaultOwnerStep caller op
   | .adapterOwner caller op => s.AdapterOwnerStep caller op
-  | .owner caller op => s.OwnerStep caller op
+  | .owner caller op => fun s' => op.KeyOK P ∧ s.OwnerStep caller op s'
   | .acceptOwnership caller => s.AcceptOwnership caller
   | .gov op => s.GovStep op
   | .govWindDown => s.GovWindDown
@@ -127,14 +152,16 @@ def HubChain.Exec {C : Crypto} (s : HubChain) (F : Frame) (ctx : Ctx) : HubTxn C
   | .ledger op => fun s' => s.LedgerOpAllowed op ∧ s' = { s with ledger := op.apply s.ledger }
   | .aave op => fun s' => s' = { s with yield := { s.yield with aave := op.apply s.yield.aave } }
 
-/-- The callback frame of nesting depth at most `n` in context `ctx`. -/
-def hubFrame {C : Crypto} (ctx : Ctx) : Nat → Frame
+/-- The callback frame of nesting depth at most `n` under key policy `P` in context `ctx`. -/
+def hubFrame {C : Crypto} (P : KeyPolicy) (ctx : Ctx) : Nat → Frame
   | 0 => fun s s' => s' = s
-  | n + 1 => Relation.ReflTransGen fun s s' => ∃ tx : HubTxn C, s.Exec (hubFrame (C := C) ctx n) ctx tx s'
+  | n + 1 => Relation.ReflTransGen fun s s' =>
+      ∃ tx : HubTxn C, s.Exec P (hubFrame (C := C) P ctx n) ctx tx s'
 
 /-- A hub transaction succeeds: it executes with callback frames of some finite depth. -/
-def HubChain.Step {C : Crypto} (ctx : Ctx) (s : HubChain) (tx : HubTxn C) (s' : HubChain) : Prop :=
-  ∃ n, s.Exec (hubFrame (C := C) ctx n) ctx tx s'
+def HubChain.Step {C : Crypto} (P : KeyPolicy) (ctx : Ctx) (s : HubChain) (tx : HubTxn C)
+    (s' : HubChain) : Prop :=
+  ∃ n, s.Exec P (hubFrame (C := C) P ctx n) ctx tx s'
 
 /-! ### Client chain transactions -/
 
@@ -239,33 +266,33 @@ def fastFee (σ : System C) (b : BurnRecord) : Nat :=
 
 /-- One step of the system (model sheet v2.1 §5): a transaction attempted on a chain, a
     finalization or a reorg of a chain, an attestation service step, or the clock. -/
-inductive Step : System C → System C → Prop where
+inductive Step (P : KeyPolicy) : System C → System C → Prop where
   | hubTx (σ : System C) (tx : HubTxn C) (s' : HubChain)
-      (hAttempt : Attempt (HubChain.Step σ.ctx) σ.hub.current tx s') :
-      Step σ { σ with hub := σ.hub.submit tx s' }
+      (hAttempt : Attempt (HubChain.Step P σ.ctx) σ.hub.current tx s') :
+      Step P σ { σ with hub := σ.hub.submit tx s' }
   | clientTx (σ : System C) (d : Domain) (c : Chain ClientChain ClientTxn) (tx : ClientTxn)
       (s' : ClientChain) (hClient : σ.clients d = some c)
       (hAttempt : Attempt (ClientChain.Step σ.ctx) c.current tx s') :
-      Step σ (σ.setClient d (c.submit tx s'))
-  | hubFinalize (σ : System C) (k : Nat) : Step σ { σ with hub := σ.hub.finalize k }
+      Step P σ (σ.setClient d (c.submit tx s'))
+  | hubFinalize (σ : System C) (k : Nat) : Step P σ { σ with hub := σ.hub.finalize k }
   | clientFinalize (σ : System C) (d : Domain) (c : Chain ClientChain ClientTxn) (k : Nat)
-      (hClient : σ.clients d = some c) : Step σ (σ.setClient d (c.finalize k))
+      (hClient : σ.clients d = some c) : Step P σ (σ.setClient d (c.finalize k))
   | hubReorg (σ : System C) (h' : Chain HubChain (HubTxn C))
-      (hReorg : σ.hub.Reorg (HubChain.Step σ.ctx) h') : Step σ { σ with hub := h' }
+      (hReorg : σ.hub.Reorg (HubChain.Step P σ.ctx) h') : Step P σ { σ with hub := h' }
   | clientReorg (σ : System C) (d : Domain) (c c' : Chain ClientChain ClientTxn)
       (hClient : σ.clients d = some c) (hReorg : c.Reorg (ClientChain.Step σ.ctx) c') :
-      Step σ (σ.setClient d c')
+      Step P σ (σ.setClient d c')
   | attestBurn (σ : System C) (b : BurnRecord) (fast : Bool) (att : Attestation) (iris' : Iris)
       (hAttest : σ.iris.AttestBurn b (σ.BurnCanonical b) (σ.BurnFinalized b) (σ.fastFee b) fast att iris') :
-      Step σ { σ with iris := iris' }
+      Step P σ { σ with iris := iris' }
   | attestGeneric (σ : System C) (g : GenericMessage) (att : Attestation) (iris' : Iris)
       (hAttest : σ.iris.AttestGeneric g (σ.GenericCanonical g) att iris') :
-      Step σ { σ with iris := iris' }
+      Step P σ { σ with iris := iris' }
   | reattest (σ : System C) (old new : Attestation) (iris' : Iris)
       (hAttest : σ.iris.Reattest old new (σ.MsgCanonical new.msg) iris') :
-      Step σ { σ with iris := iris' }
-  | rotate (σ : System C) : Step σ { σ with iris := σ.iris.rotate }
-  | tick (σ : System C) : Step σ { σ with now := σ.now + 1 }
+      Step P σ { σ with iris := iris' }
+  | rotate (σ : System C) : Step P σ { σ with iris := σ.iris.rotate }
+  | tick (σ : System C) : Step P σ { σ with now := σ.now + 1 }
 
 end System
 
@@ -296,17 +323,18 @@ def ClientChain.Fresh (s : ClientChain) : Prop :=
   s.client.wrapper.signedIntents = [] ∧ s.client.wrapper.signedPermits = [] ∧
   s.client.wrapper.usedPermits = [] ∧ (∀ u, s.client.wrapper.nonces u = 0)
 
-/-- An initial system: every chain freshly deployed with nothing pending, each client chain at
-    its own domain, none at the hub's, and no attestation issued. -/
-def System.Init {C : Crypto} (σ : System C) : Prop :=
-  σ.hub.pending = [] ∧ σ.hub.snapshot.Fresh ∧ σ.iris.issued = [] ∧
+/-- An initial system under key policy `P`: every chain freshly deployed with nothing pending,
+    the hub's keys allowed by `P`, each client chain at its own domain, none at the hub's, and no
+    attestation issued. -/
+def System.Init {C : Crypto} (P : KeyPolicy) (σ : System C) : Prop :=
+  σ.hub.pending = [] ∧ σ.hub.snapshot.Fresh ∧ σ.hub.snapshot.KeysOK P ∧ σ.iris.issued = [] ∧
   ∀ d c, σ.clients d = some c →
     c.pending = [] ∧ c.snapshot.Fresh ∧ c.snapshot.circle.domain = d ∧
     d ≠ σ.hub.snapshot.circle.domain
 
-/-- The CCTP model's machine (`Machine`, `ArmadaLean/Machine.lean`). -/
-def system (C : Crypto) : Machine (System C) where
-  init := System.Init
-  step := System.Step
+/-- The CCTP model's machine under key policy `P` (`Machine`, `ArmadaLean/Machine.lean`). -/
+def system (C : Crypto) (P : KeyPolicy) : Machine (System C) where
+  init := System.Init P
+  step := System.Step P
 
 end ArmadaLean.Cctp
