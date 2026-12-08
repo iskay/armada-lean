@@ -13,6 +13,7 @@
 -/
 import ArmadaLean.Cctp.System
 import ArmadaLean.Cctp.Binding
+import ArmadaLean.Cctp.HubInvariant
 
 namespace ArmadaLean.Cctp.NonVacuity
 
@@ -417,5 +418,116 @@ noncomputable def atomicA : AcceptedAtomicNormal C :=
 /-- A paid local NORMAL unshield, as evidence. -/
 noncomputable def payoutL : LocalNormalPayout C :=
   ⟨hw, paidL.choose, idFrame, user, txL, rfl, validL, paidL.choose_spec⟩
+
+
+/-! ### A ceremony-key spend of a live note
+
+`cctp_inputs_live` has no hypothesis, so the gate asks no witness of it. Its evidence type
+`CeremonyAccepted` is inhabited by a real spend: a genesis pool with one shielded note, and a
+transaction under the ideal cryptography and the ceremony key of its shape that spends that note
+along a real Merkle path. -/
+
+namespace Spend
+
+/-- The ideal cryptography with a signature check that accepts everything, as sound cryptography. -/
+def SC : SoundCrypto := ⟨Crypto.ideal (fun _ _ _ => True) (fun _ => False), Crypto.ideal_sound _ _⟩
+
+/-- The note's token. -/
+def tok : Token := ⟨.val 1⟩
+/-- A zero shield fee. -/
+def zeroFee : FeeRatio := ⟨0, 1, by decide, by decide, by decide⟩
+
+/-- The note: 10 of `tok` under master key `((0, 0), 1)` and randomness 0. -/
+def pre0 : CommitmentPreimage := ⟨npk (masterPublicKey (0, 0) 1) 0, tok, 10⟩
+
+/-- A genesis pool with the note shielded. -/
+def ps0 : PoolState := creditBatch (genesis zeroFee) [pre0]
+
+/-- The pool satisfies the invariants. -/
+theorem ps0_inv : PoolInvariants ps0 :=
+  creditBatch_preserves [pre0] _ _ (genesis_poolInvariants zeroFee) rfl
+
+/-- The note's leaf. -/
+def leaf0 : Term := hashCommitment pre0
+/-- The root of the tree holding the note's leaf. -/
+def root0 : Term := treeRoot TreeDepth [leaf0]
+
+/-- The witness that spends the note: its key, randomness and value, its Merkle path, one
+    output of the same value. -/
+def wit : TransactWitness 1 1 where
+  token := tok
+  publicKey := (0, 0)
+  signature := (0, 0, 0)
+  nullifyingKey := 1
+  randomIn := fun _ => 0
+  valueIn := fun _ => 10
+  pathElements := fun _ => treePath TreeDepth [leaf0] 0
+  leavesIndices := fun _ => 0
+  npkOut := fun _ => .val 7
+  valueOut := fun _ => 10
+
+/-- Bound parameters with no unshield and no adapter. -/
+def bp0 : BoundParams := ⟨0, none, none, .val 0⟩
+
+/-- The transaction's public record. -/
+def pub0 : TransactPublic 1 1 :=
+  ⟨root0, hashBoundParams bp0, fun _ => nullifier (.val 1) 0, fun _ => commitment (.val 7) tok 10⟩
+
+/-- 10 passes the 120-bit range check. -/
+theorem range10 : RangeChecked120 10 := by
+  have hz : ∀ n, bitsVal (List.replicate n false) = 0 := by
+    intro n
+    induction n with
+    | zero => rfl
+    | succ n ih => simp [List.replicate_succ, bitsVal, ih]
+  refine ⟨false :: true :: false :: true :: List.replicate 116 false, by simp, ?_⟩
+  simp only [bitsVal, hz, Bool.toNat_false, Bool.toNat_true]
+
+/-- The witness satisfies the circuit's core constraints. -/
+theorem core0 : TransactCore SC.crypto.sigOK wit pub0 where
+  merkle := fun _ => treePath_merkleProof TreeDepth [leaf0] 0 (by decide) rfl
+  nullifiers := fun _ => rfl
+  outputs := fun _ => rfl
+  rangeIn := fun _ => range10
+  rangeOut := fun _ => range10
+  balance := rfl
+  sig := trivial
+
+/-- The transaction: one input, one output, no unshield, under the ideal proof. -/
+def tx0 : HubTx SC.crypto where
+  shape := ⟨1, 1⟩
+  pub := pub0
+  bp := bp0
+  kind := .none
+  note := ⟨.val 0, .val 1, 0⟩
+  contextOK := true
+  proof := ()
+
+/-- Every slot holds the ceremony key of its own shape. -/
+def keys0 : Shape → Option VKey := fun sh => some (.ceremony sh)
+
+/-- The hub's per-transaction checks pass under the ceremony key. -/
+theorem valid0 : tx0.Valid ps0 keys0 (.val 3) := by
+  refine ⟨rfl, (fun a h => by cases h), ?_, rfl, ?_, _, rfl, ⟨pub0, wit, rfl, core0⟩⟩
+  · show root0 ∈ rootsAt (insertLeaves genesisTrees [hashCommitment pre0]) 0
+    rw [insertLeaves_rootsAt]
+    simp [root0, leaf0, insertTree, genesisTrees, leavesAt]
+  · show (if UnshieldKind.none = UnshieldKind.none then _ else _)
+    rw [if_pos rfl]; rfl
+
+/-- The nullification succeeds. -/
+theorem nullified0 : ∃ ps', nullifyTx ps0 tx0 = some ps' := by
+  simp only [nullifyTx, Option.map_eq_some_iff]
+  exact ⟨_, _, rfl, rfl⟩
+
+/-- The accepted spend, as evidence. -/
+noncomputable def accepted0 : CeremonyAccepted SC :=
+  ⟨ps0, ps0_inv, keys0, .val 3, tx0, valid0, rfl, nullified0.choose, nullified0.choose_spec⟩
+
+/-- `CeremonyAccepted` is inhabited by a transaction that spends at least one note. -/
+theorem ceremonyAccepted_spends : ∃ (C : SoundCrypto) (a : CeremonyAccepted C), 0 < a.tx.shape.nullifiers :=
+  ⟨SC, accepted0, by decide⟩
+
+end Spend
 
 end ArmadaLean.Cctp.NonVacuity
