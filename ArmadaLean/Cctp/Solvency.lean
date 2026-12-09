@@ -42,6 +42,68 @@ theorem no_double_spend (C : SoundCrypto) (σ : ReachableState (system C.crypto 
         (∀ e ∈ transactSpentPositions tx.bp.treeNumber w,
           e ∈ s.hub.pool.live w.token ∧ e ∉ ps'.live w.token ∧
           ∀ nk, UserKey e.2 nk → nullifier (Term.val nk) e.1.2 ∈ ps'.spent e.1.1) := by
-  sorry
+  intro s caller tx ps' hValid hNull
+  have hI : HubInv s := by
+    obtain ⟨hs, hp⟩ := hub_log_invariant C σ
+    show HubInv σ.state.hub.current
+    unfold Chain.current
+    cases hl : σ.state.hub.pending.getLast? with
+    | none => simpa using hs
+    | some x => simpa using hp x (List.mem_of_getLast? hl)
+  obtain ⟨-, -, -, -, -, k, hk, -⟩ := id hValid
+  have hKey := hI.keys _ _ hk
+  rw [hKey] at hk
+  obtain ⟨w, hC, hlive, hmatch, spent', hMark, hps'⟩ :=
+    nullify_core C ⟨s.hub.pool, hI.pool, _, caller, tx, hValid, hk, ps', hNull⟩
+  simp only at hps'
+  obtain ⟨hpw, -⟩ := owned_no_double_spend hMark
+  have hne := ofFn_pairwise_ne_any tx.pub.nullifiers hpw
+  have hMarkMem : ∀ x ∈ List.ofFn tx.pub.nullifiers, x ∈ spent' := by
+    have gen : ∀ {s₀ s₁ : NullifierSet} {ns : List Term}, markSpent s₀ ns = some s₁ → ∀ x ∈ ns, x ∈ s₁ := by
+      intro s₀ s₁ ns h
+      induction ns generalizing s₀ with
+      | nil => intro x hx; cases hx
+      | cons n ns ih =>
+        simp only [markSpent] at h
+        split at h
+        · cases h
+        · intro x hx
+          rcases List.mem_cons.mp hx with rfl | hx
+          · have keep : ∀ {s₂ s₃ : NullifierSet} {ms : List Term}, markSpent s₂ ms = some s₃ →
+                ∀ y ∈ s₂, y ∈ s₃ := by
+              intro s₂ s₃ ms hm
+              induction ms generalizing s₂ with
+              | nil => simp only [markSpent, Option.some.injEq] at hm; subst hm; exact fun y hy => hy
+              | cons m ms ih2 =>
+                simp only [markSpent] at hm
+                split at hm
+                · cases hm
+                · exact fun y hy => ih2 hm y (List.mem_cons_of_mem _ hy)
+            exact keep h _ List.mem_cons_self
+          · exact ih h x hx
+    exact gen hMark
+  refine ⟨w, ?_, ?_⟩
+  · refine ofFn_nodup_of_ne_any _ fun i j hij heq => hne i j hij ?_
+    rw [hC.nullifiers i, hC.nullifiers j]
+    simp only [Prod.mk.injEq] at heq
+    rw [heq.1.2]
+  · intro e he
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp he
+    have hsb : SpentBy tx.bp.treeNumber (List.ofFn tx.pub.nullifiers) (inputEntry tx.bp.treeNumber w i) :=
+      ⟨rfl, w.nullifyingKey, ⟨w.publicKey, w.randomIn i, rfl⟩, List.mem_ofFn.mpr ⟨i, hC.nullifiers i⟩⟩
+    refine ⟨hlive i, ?_, ?_⟩
+    · rw [hps']
+      intro hm
+      have hf := (List.mem_filter.mp hm).2
+      simp only [decide_eq_true_eq] at hf
+      exact hf hsb
+    · intro nk ⟨pk, r, hnpk⟩
+      have hmpk := (Term.hash2_inj hnpk).1
+      have hk' : Term.val nk = Term.val w.nullifyingKey := (Term.hash3_inj hmpk).2.2.symm
+      rw [hps']
+      show nullifier (Term.val nk) (w.leavesIndices i) ∈
+        (if tx.bp.treeNumber = tx.bp.treeNumber then spent' else s.hub.pool.spent tx.bp.treeNumber)
+      rw [if_pos rfl, hk', ← hC.nullifiers i]
+      exact hMarkMem _ (List.mem_ofFn.mpr ⟨i, rfl⟩)
 
 end ArmadaLean.Cctp

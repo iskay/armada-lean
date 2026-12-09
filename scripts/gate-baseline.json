@@ -36,7 +36,7 @@
     "ArmadaLean/Cctp/NonVacuity.lean": "557af94c97660ae6a00e4be3dbfca251700d90d452ec466eb7ebbd1fe7077b4a",
     "ArmadaLean/Cctp/Router.lean": "6d2c692c611f672a1bd1efba65ba1f9dcd36ec7748e9642ff8cb23440b5e4a4e",
     "ArmadaLean/Cctp/Shared.lean": "b9eacd114b74116694d5928f1396ebfff1a80190b495b4cbf14f6d071062262d",
-    "ArmadaLean/Cctp/Solvency.lean": "aa797b2b5a69441fcd7a12b63689655eb855e60303e1c8d06220acc14f0f6bea",
+    "ArmadaLean/Cctp/Solvency.lean": "a6bb41b28a036abe3143eece399001585e1681d8a09370a1cc05f32da6a29764",
     "ArmadaLean/Cctp/System.lean": "ec52debca622cf6dfc2db1803965810ae67088ca2a5edf02f162edf99d26033f",
     "ArmadaLean/Cctp/Tokens.lean": "1e18f78c59799dc02cee5ff2363f75c96d689b3d430c8b08f233d74781ffc0d9",
     "ArmadaLean/Cctp/Types.lean": "c5c567e2564827a6d69516d204edbb80fde38ce45a81f8fd760fca2644737afe",
