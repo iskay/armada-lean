@@ -13,6 +13,8 @@ open ArmadaLean.SpecTools (Claim)
 
 namespace ArmadaLean.Cctp
 
+open Classical
+
 /-- **Refinement.** Take a pool that satisfies the invariants and a transaction the hub accepts
     against it under the ceremony key of the transaction's own shape, with sound proofs. Then a
     real witness satisfying the circuit's core constraints stands behind the proof, every note
