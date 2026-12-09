@@ -4,7 +4,8 @@
   ArmadaLean.Cctp.HubInvariant — `hub_log_invariant` and `hub_pool_invariants`.
 
   Design record: statement batch 1 (`.context/phase3/batch1-statements.md`, helper H1) and the
-  key-policy decision of model sheet v2.1 §15. Under sound proofs and `ceremonyOnly` keys, every
+  policy decision of model sheet v2.1 §15. On the `honest` machine (ceremony keys only, Circle
+  linking remote tokens only to USDC) and under sound proofs, every
   hub state the log records (the finalized snapshot and every pending state) satisfies
   `PoolInvariants`, so `cctp_inputs_live` applies to every transaction the hub accepts.
 
@@ -564,7 +565,7 @@ theorem gaslessShield_preserves (F : KeptFrame) (now : Nat) (i : HubIntent) (leg
   · exact F.keeps _ _ i3 h
 
 theorem ownerStep_preserves (c : Term) (op : HubOwnerOp) :
-    Preserves fun s s' => op.KeyOK ceremonyOnly ∧ s.OwnerStep c op s' := by
+    Preserves fun s s' => op.KeyOK honest.keys ∧ s.OwnerStep c op s' := by
   rintro s _ hI ⟨hk, -, -, rfl⟩
   cases op with
   | setVerificationKey sh k =>
@@ -579,19 +580,19 @@ theorem ownerStep_preserves (c : Term) (op : HubOwnerOp) :
 
 /-- One hub transaction keeps the invariant, given a frame that does. -/
 theorem exec_preserves (C : SoundCrypto) (F : KeptFrame) (ctx : Ctx) :
-    Preserves fun s s' => ∃ tx : HubTxn C.crypto, s.Exec ceremonyOnly F.F ctx tx s' := by
+    Preserves fun s s' => ∃ tx : HubTxn C.crypto, s.Exec honest F.F ctx tx s' := by
   rintro s s' hI ⟨tx, h⟩
   cases tx with
-  | localShield => exact localShieldBatch_preserves F _ _ _ _ _ _ hI h
-  | localTransact => exact localTransactBatch_preserves C F _ _ _ _ _ hI h
-  | atomicUnshield => exact atomicUnshield_preserves C _ _ _ _ _ _ _ _ _ _ _ hI h
+  | localShield => exact localShieldBatch_preserves F _ _ _ _ _ _ hI h.2
+  | localTransact => exact localTransactBatch_preserves C F _ _ _ _ _ hI h.2
+  | atomicUnshield => exact atomicUnshield_preserves C _ _ _ _ _ _ _ _ _ _ _ hI h.2.2
   | relay => exact relay_preserves F _ _ _ _ _ _ _ hI h
-  | directReceive => exact directReceive_preserves F _ _ _ _ _ _ _ hI h
-  | handlerCall => exact handleShield_preserves F _ _ _ _ _ _ _ _ _ hI h.2
+  | directReceive => exact directReceive_preserves F _ _ _ _ _ _ _ hI h.2
+  | handlerCall => exact handleShield_preserves F _ _ _ _ _ _ _ _ _ hI h.2.2
   | lendAndShield => exact lendAndShield_preserves C F _ _ _ _ _ _ _ hI h
   | redeemAndShield => exact redeemAndShield_preserves C F _ _ _ _ _ _ _ _ _ _ _ hI h
-  | vaultDeposit => exact vaultDeposit_preserves F _ _ _ _ _ _ hI h
-  | vaultRedeem => exact vaultRedeem_preserves F _ _ _ _ _ _ _ _ hI h
+  | vaultDeposit => exact vaultDeposit_preserves F _ _ _ _ _ _ hI h.2
+  | vaultRedeem => exact vaultRedeem_preserves F _ _ _ _ _ _ _ _ hI h.2
   | harvest => exact harvest_preserves F _ _ _ hI h
   | vaultOwner => exact vaultOwnerStep_preserves _ _ _ _ hI h
   | adapterOwner => exact adapterOwnerStep_preserves _ _ _ _ hI h
@@ -601,22 +602,22 @@ theorem exec_preserves (C : SoundCrypto) (F : KeptFrame) (ctx : Ctx) :
   | govWindDown => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
   | syncRevenue => subst h; exact ⟨hI.pool, hI.keys⟩
   | triggerWindDown => obtain ⟨-, -, -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | signIntent => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | signPermit => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | signIntent => obtain ⟨-, -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | signPermit => obtain ⟨-, -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
   | submitPermit => obtain ⟨-, -, -, L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
   | gaslessShield => exact gaslessShield_preserves F _ _ _ _ _ hI h
-  | transfer => obtain ⟨L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | transferFrom => obtain ⟨L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | approve => obtain ⟨L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | foreignBurn => obtain ⟨L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | sendGeneric => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
-  | circle => subst h; exact ⟨hI.pool, hI.keys⟩
+  | transfer => obtain ⟨-, L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | transferFrom => obtain ⟨-, L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | approve => obtain ⟨-, L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | foreignBurn => obtain ⟨-, -, L', -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | sendGeneric => obtain ⟨-, -, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
+  | circle => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
   | ledger => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
   | aave => subst h; exact ⟨hI.pool, hI.keys⟩
 
 /-- Callback frames of every depth keep the invariant. -/
 theorem hubFrame_keeps (C : SoundCrypto) (ctx : Ctx) :
-    ∀ n, Preserves (hubFrame (C := C.crypto) ceremonyOnly ctx n)
+    ∀ n, Preserves (hubFrame (C := C.crypto) honest ctx n)
   | 0 => fun s s' hI h => by
       have h' : s' = s := h
       subst h'; exact hI
@@ -629,7 +630,7 @@ theorem hubFrame_keeps (C : SoundCrypto) (ctx : Ctx) :
 
 /-- A hub transaction of the honest-key machine keeps the invariant. -/
 theorem hubStep_preserves (C : SoundCrypto) (ctx : Ctx) :
-    Preserves fun s s' => ∃ tx : HubTxn C.crypto, HubChain.Step ceremonyOnly ctx s tx s' := by
+    Preserves fun s s' => ∃ tx : HubTxn C.crypto, HubChain.Step honest ctx s tx s' := by
   rintro s s' hI ⟨tx, n, hx⟩
   exact exec_preserves C ⟨_, hubFrame_keeps C ctx n⟩ ctx _ _ hI ⟨tx, hx⟩
 
@@ -656,11 +657,11 @@ theorem genesis_poolInvariants (r : FeeRatio) : PoolInvariants (genesis r) := by
 /-- Every hub state the honest-key machine's log records keeps the hub invariant: the finalized
     snapshot and every pending state, under sound proofs. Reorgs re-execute from the snapshot,
     so this, not only the current state, is what the induction needs. -/
-theorem hub_log_invariant (C : SoundCrypto) (σ : ReachableState (system C.crypto ceremonyOnly)) :
+theorem hub_log_invariant (C : SoundCrypto) (σ : ReachableState (system C.crypto honest)) :
     HubInv σ.state.hub.snapshot ∧ ∀ x ∈ σ.state.hub.pending, HubInv x.2 := by
   obtain ⟨σ, hr⟩ := σ
   have htrace : ∀ (ctx : Ctx) {s : HubChain} {l : List (HubTxn C.crypto × HubChain)},
-      Trace (HubChain.Step ceremonyOnly ctx) s l → HubInv s → ∀ x ∈ l, HubInv x.2 := by
+      Trace (HubChain.Step honest ctx) s l → HubInv s → ∀ x ∈ l, HubInv x.2 := by
     intro ctx s l h
     induction h with
     | nil => intro _ x hx; cases hx
@@ -675,9 +676,9 @@ theorem hub_log_invariant (C : SoundCrypto) (σ : ReachableState (system C.crypt
         rcases List.mem_cons.mp hx with rfl | hx
         · exact hI
         · exact ih hI x hx
-  refine Machine.invariant (system C.crypto ceremonyOnly)
+  refine Machine.invariant (system C.crypto honest)
     (P := fun σ => HubInv σ.hub.snapshot ∧ ∀ x ∈ σ.hub.pending, HubInv x.2) ?_ ?_ σ hr
-  · rintro σ ⟨hpend, hfresh, hkeys, -, -⟩
+  · rintro σ ⟨hpend, hfresh, hkeys, -, -, -⟩
     refine ⟨⟨?_, hkeys⟩, by rw [hpend]; simp⟩
     rw [hfresh.1]
     exact genesis_poolInvariants _
@@ -719,7 +720,7 @@ theorem hub_log_invariant (C : SoundCrypto) (σ : ReachableState (system C.crypt
 /-- In every reachable state of the honest-key machine, the hub pool satisfies the pool
     invariants, under sound proofs; so `cctp_inputs_live` applies to every transaction the hub
     accepts. -/
-theorem hub_pool_invariants (C : SoundCrypto) (σ : ReachableState (system C.crypto ceremonyOnly)) :
+theorem hub_pool_invariants (C : SoundCrypto) (σ : ReachableState (system C.crypto honest)) :
     PoolInvariants σ.state.hub.current.hub.pool := by
   obtain ⟨hs, hp⟩ := hub_log_invariant C σ
   unfold Chain.current

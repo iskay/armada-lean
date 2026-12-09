@@ -55,8 +55,8 @@ def L0 : Ledger where
     if t = usdc ∧ o = user ∧ sp = client then 100
     else if t = usdc ∧ o = adapter ∧ sp = vault then 2 ^ 256 - 1 else 0
 
-/-- Circle's contracts on a chain at domain `d`: unpaused, every messenger registered, every token
-    linked to itself, generous limits, no minimum or fast fee. -/
+/-- Circle's contracts on a chain at domain `d`: unpaused, every messenger registered, USDC linked
+    to itself, generous limits, no minimum or fast fee. -/
 def circleAt (d : Domain) (tm mt minter : Term) : CircleChain where
   domain := d
   tokenMessenger := tm
@@ -66,7 +66,7 @@ def circleAt (d : Domain) (tm mt minter : Term) : CircleChain where
   paused := false
   denylist := fun _ => false
   remoteMessenger := fun _ => true
-  linkedToken := fun _ t => some t
+  linkedToken := fun _ t => if t = usdc then some t else none
   minterAllowance := fun _ => 10 ^ 12
   maxShieldNotes := 10
   burnLimit := fun _ => 10 ^ 12
@@ -156,8 +156,16 @@ def σ0 : System C where
 
 /-- The concrete system is an initial state of the machine, under every key policy (its hub holds
     no key). -/
-theorem init0 {P : KeyPolicy} : (system C P).init σ0 := by
-  refine ⟨rfl, ?_, (fun _ _ h => by cases h), rfl, ?_⟩
+theorem init0 {P : Policy} : (system C P).init σ0 := by
+  have hlinks : ∀ (cc : CircleChain), (cc.linkedToken = fun _ t => if t = usdc then some t else none) →
+      cc.LinksOK P usdc := by
+    intro cc hcc d t tok h
+    rw [hcc] at h
+    simp only at h
+    split at h
+    · cases h; left; assumption
+    · cases h
+  refine ⟨rfl, ?_, (fun _ _ h => by cases h), hlinks _ rfl, rfl, ?_⟩
   · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, ?_, rfl, ?_,
       rfl, rfl, rfl, rfl, ?_⟩
     · intro h; simp [σ0, h0, L0, yield0, usdc, vault]
@@ -168,7 +176,7 @@ theorem init0 {P : KeyPolicy} : (system C P).init σ0 := by
     simp only [σ0] at h
     split at h
     · cases h; subst_vars
-      refine ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩, rfl, by decide⟩
+      refine ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩, hlinks _ rfl, rfl, by decide⟩
     · cases h
 
 
@@ -199,7 +207,9 @@ theorem canonical5 : Canonical (Term.val 5) := by
   intro n h; cases h; unfold p; decide
 
 /-- The user's client shield succeeds and leaves the burn on the client chain. -/
-theorem step1 : ClientChain.Step σ0.ctx c0 tx1 c1 := by
+theorem step1 {P : Policy} : ClientChain.Step P σ0.ctx c0 tx1 c1 := by
+  have hA : c0.Actor user := by unfold ClientChain.Actor; decide
+  refine ⟨hA, hA, ?_⟩
   show c0.Shield user user note 0 none rec1 c1
   refine ⟨by decide, by decide, by decide, by decide, ⟨by decide, canonical5⟩, trivial, cL1, ?_, rfl⟩
   refine ⟨rfl, _, rfl, _, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
@@ -248,7 +258,7 @@ def h1 : HubChain :=
 
 /-- The relay through the hub router succeeds: Circle mints to the pool and the shield handler
     credits the note. -/
-theorem hubStep {P : KeyPolicy} : HubChain.Step P σ3.ctx h0 tx4 h1 := by
+theorem hubStep {P : Policy} : HubChain.Step P σ3.ctx h0 tx4 h1 := by
   refine ⟨0, ?_⟩
   show h0.Relay (hubFrame (C := C) P σ3.ctx 0) σ3.ctx.iris σ3.ctx.now router att [leg0] h1
   refine ⟨⟨router, hubMT, hubTM⟩, rfl, rfl, rfl, ?_, hubCC1, hubL1, ?_, rec1.body, rfl, ?_⟩
@@ -269,7 +279,7 @@ theorem hubStep {P : KeyPolicy} : HubChain.Step P σ3.ctx h0 tx4 h1 := by
 def σ4 : System C := { σ3 with hub := σ3.hub.submit tx4 h1 }
 
 /-- The system after the relay is reachable: shield, finalize, attest, relay. -/
-theorem reach4 {P : KeyPolicy} : (system C P).Reachable σ4 := by
+theorem reach4 {P : Policy} : (system C P).Reachable σ4 := by
   refine ⟨σ0, init0, ?_⟩
   have s01 : System.Step P σ0 σ1 := System.Step.clientTx σ0 clientDom ⟨c0, []⟩ tx1 c1 rfl (Or.inl step1)
   have s12 : System.Step P σ1 σ2 := System.Step.clientFinalize σ1 clientDom chain1 1 rfl
@@ -290,11 +300,11 @@ theorem delivered4 :
   decide
 
 /-- The machine has an initial state under every key policy. -/
-theorem system_has_init (P : KeyPolicy) : ∃ σ : System C, (system C P).init σ := ⟨σ0, init0⟩
+theorem system_has_init (P : Policy) : ∃ σ : System C, (system C P).init σ := ⟨σ0, init0⟩
 
 /-- An inbound shield can be delivered: some reachable state's hub pool holds a live note
     backed by real USDC. -/
-theorem inbound_shield_can_be_delivered (P : KeyPolicy) :
+theorem inbound_shield_can_be_delivered (P : Policy) :
     ∃ σ : System C, (system C P).Reachable σ ∧ σ.hub.current.hub.pool.held ⟨usdc⟩ = 100 ∧
       σ.hub.current.ledger.balance usdc hubPool = 100 ∧ σ.hub.current.hub.pool.live ⟨usdc⟩ ≠ [] :=
   ⟨σ4, reach4, delivered4⟩
