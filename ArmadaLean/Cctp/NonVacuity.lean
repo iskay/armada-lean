@@ -165,7 +165,15 @@ theorem init0 {P : Policy} : (system C P).init σ0 := by
     split at h
     · cases h; left; assumption
     · cases h
-  refine ⟨rfl, ?_, (fun _ _ h => by cases h), hlinks _ rfl, rfl, ?_⟩
+  have hwired : h0.Wired := by
+    refine ⟨rfl, by decide, ?_, ?_⟩
+    · intro a ha
+      simp only [h0, hub0, Option.some.injEq] at ha
+      subst ha
+      simp [h0]
+    · intro sp
+      simp [h0, L0, hub0, usdc, hubPool, user, adapter]
+  refine ⟨rfl, ?_, (fun _ _ h => by cases h), hlinks _ rfl, fun _ => hwired, rfl, ?_⟩
   · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_, rfl, ?_, rfl, ?_,
       rfl, rfl, rfl, rfl, ?_⟩
     · intro h; simp [σ0, h0, L0, yield0, usdc, vault]

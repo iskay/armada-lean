@@ -596,7 +596,7 @@ theorem exec_preserves (C : SoundCrypto) (F : KeptFrame) (ctx : Ctx) :
   | harvest => exact harvest_preserves F _ _ _ hI h
   | vaultOwner => exact vaultOwnerStep_preserves _ _ _ _ hI h
   | adapterOwner => exact adapterOwnerStep_preserves _ _ _ _ hI h
-  | owner => exact ownerStep_preserves _ _ _ _ hI h
+  | owner => exact ownerStep_preserves _ _ _ _ hI ⟨h.1, h.2.2⟩
   | acceptOwnership => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
   | gov => subst h; exact ⟨hI.pool, hI.keys⟩
   | govWindDown => obtain ⟨-, rfl⟩ := h; exact ⟨hI.pool, hI.keys⟩
@@ -678,7 +678,7 @@ theorem hub_log_invariant (C : SoundCrypto) (σ : ReachableState (system C.crypt
         · exact ih hI x hx
   refine Machine.invariant (system C.crypto honest)
     (P := fun σ => HubInv σ.hub.snapshot ∧ ∀ x ∈ σ.hub.pending, HubInv x.2) ?_ ?_ σ hr
-  · rintro σ ⟨hpend, hfresh, hkeys, -, -, -⟩
+  · rintro σ ⟨hpend, hfresh, hkeys, -, -, -, -⟩
     refine ⟨⟨?_, hkeys⟩, by rw [hpend]; simp⟩
     rw [hfresh.1]
     exact genesis_poolInvariants _

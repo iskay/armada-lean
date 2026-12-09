@@ -22,8 +22,11 @@
   Policy (model sheet v2.1 §15). The machine takes a `Policy`: the verification keys a freshly
   deployed hub may hold and the owner's `setVerificationKey` may install (`KeyPolicy`), and
   whether Circle may link a remote token to anything but the chain's own USDC, also inside
-  callback frames. `adversarial` is the adversarial owner and Circle (stages D and E, bug
-  replays TRUST-02 and DEBIT-01); `honest` is the machine of stage C.
+  callback frames, and whether the hub is wired to Circle (`HubChain.Wired`: its TokenMessenger
+  is Circle's, its hook router unset or a deployed router, the pool holding no USDC allowances,
+  and `setHookRouter` installing only a deployed router). `adversarial` is the adversarial owner
+  and Circle (stages D and E, bug replays TRUST-02, DEBIT-01 and N-1); `honest` is the machine of
+  stage C.
 
   Actors (model sheet v2.1 §15). A transaction's caller, burner, sender, signer or origin is an
   account, never one of the system's own contracts (`HubChain.Actor`, `ClientChain.Actor`): a
@@ -67,17 +70,33 @@ def HubOwnerOp.KeyOK (P : KeyPolicy) : HubOwnerOp → Prop
 def HubChain.KeysOK (P : KeyPolicy) (s : HubChain) : Prop :=
   ∀ sh k, s.hub.verificationKeys sh = some k → P sh k
 
-/-- The machine's policy: which keys the hub may hold, and whether Circle may link a remote token
-    to a local token other than the chain's USDC. -/
+/-- The machine's policy: which keys the hub may hold, whether Circle may link a remote token to a
+    local token other than the chain's USDC, and whether the hub is wired to Circle. -/
 structure Policy where
   keys : KeyPolicy
   foreignLinks : Bool
+  wired : Bool
 
 /-- The adversarial owner and Circle. -/
-def adversarial : Policy := ⟨anyKey, true⟩
+def adversarial : Policy := ⟨anyKey, true, false⟩
 
-/-- Ceremony keys only, and Circle links remote tokens only to the chain's USDC. -/
-def honest : Policy := ⟨ceremonyOnly, false⟩
+/-- Ceremony keys only, Circle links remote tokens only to the chain's USDC, and the hub is wired
+    to Circle. -/
+def honest : Policy := ⟨ceremonyOnly, false, true⟩
+
+/-- The hub is wired to Circle: its TokenMessenger is Circle's and distinct from Circle's
+    MessageTransmitter (finding N-1), its hook router is unset or a deployed router, and the pool
+    holds no USDC allowance to anyone (model sheet v2.1 §6 stage C, the wiring hypothesis). -/
+def HubChain.Wired (s : HubChain) : Prop :=
+  s.hub.tokenMessenger = s.circle.tokenMessenger ∧
+  s.circle.tokenMessenger ≠ s.circle.messageTransmitter ∧
+  (∀ a, s.hub.hookRouter = some a → s.routers a ≠ none) ∧
+  ∀ sp, s.ledger.allowance s.hub.usdc s.hub.self sp = 0
+
+/-- A wired hub's owner installs only a deployed router as the hook router. -/
+def HubOwnerOp.HookOK (P : Policy) (s : HubChain) : HubOwnerOp → Prop
+  | .setHookRouter a => P.wired = true → s.routers a ≠ none
+  | _ => True
 
 /-- A link of a remote token to local token `tok` on a chain whose USDC is `usdc` is allowed. -/
 def Policy.LinkOK (P : Policy) (usdc tok : Term) : Prop := tok = usdc ∨ P.foreignLinks = true
@@ -175,7 +194,7 @@ def HubChain.Exec {C : Crypto} (P : Policy) (s : HubChain) (F : Frame) (ctx : Ct
   | .harvest => s.Harvest F ctx.now
   | .vaultOwner caller op => s.VaultOwnerStep caller op
   | .adapterOwner caller op => s.AdapterOwnerStep caller op
-  | .owner caller op => fun s' => op.KeyOK P.keys ∧ s.OwnerStep caller op s'
+  | .owner caller op => fun s' => op.KeyOK P.keys ∧ op.HookOK P s ∧ s.OwnerStep caller op s'
   | .acceptOwnership caller => s.AcceptOwnership caller
   | .gov op => s.GovStep op
   | .govWindDown => s.GovWindDown
@@ -372,11 +391,12 @@ def ClientChain.Fresh (s : ClientChain) : Prop :=
   s.client.wrapper.usedPermits = [] ∧ (∀ u, s.client.wrapper.nonces u = 0)
 
 /-- An initial system under policy `P`: every chain freshly deployed with nothing pending, the
-    hub's keys and every chain's token links allowed by `P`, each client chain at its own domain,
-    none at the hub's, and no attestation issued. -/
+    hub's keys and every chain's token links allowed by `P`, the hub wired when `P` says so, each
+    client chain at its own domain, none at the hub's, and no attestation issued. -/
 def System.Init {C : Crypto} (P : Policy) (σ : System C) : Prop :=
   σ.hub.pending = [] ∧ σ.hub.snapshot.Fresh ∧ σ.hub.snapshot.KeysOK P.keys ∧
-  σ.hub.snapshot.circle.LinksOK P σ.hub.snapshot.hub.usdc ∧ σ.iris.issued = [] ∧
+  σ.hub.snapshot.circle.LinksOK P σ.hub.snapshot.hub.usdc ∧ (P.wired = true → σ.hub.snapshot.Wired) ∧
+  σ.iris.issued = [] ∧
   ∀ d c, σ.clients d = some c →
     c.pending = [] ∧ c.snapshot.Fresh ∧ c.snapshot.circle.LinksOK P c.snapshot.client.usdc ∧
     c.snapshot.circle.domain = d ∧
