@@ -358,7 +358,7 @@ theorem validateRun_preserves (C : SoundCrypto) (keys : Shape → Option VKey) (
     intro hInv
     obtain ⟨-, -, -, -, -, k, hk, -⟩ := id hValid
     have hKey := hKeys _ _ hk
-    rw [hKey] at hk
+    rw [hKey.1] at hk
     exact ih (nullify_preserves C _ _ hInv ⟨_, _, _, hValid, hk, hNull⟩)
 
 theorem tokenCall_preserves (F : KeptFrame) (t : Term) (op : Ledger → Option Ledger) :
@@ -450,7 +450,7 @@ theorem atomicUnshield_preserves (C : SoundCrypto) (caller o : Term) (tx : HubTx
   rintro s _ hI ⟨-, -, -, -, -, -, -, -, -, -, -, hV, -, ps₁, hNull, -, L₁, -, -, -, -, -, -, L₂, -, hdec, rfl⟩
   obtain ⟨-, -, -, -, -, k, hk, -⟩ := id hV
   have hKey := hI.keys _ _ hk
-  rw [hKey] at hk
+  rw [hKey.1] at hk
   have p1 := nullify_preserves C _ _ hI.pool ⟨_, _, _, hV, hk, hNull⟩
   exact ⟨congr_preserves _ _ (creditLeaves_preserves _ _ _ _ p1 ⟨hdec, rfl⟩) ⟨rfl, rfl, rfl⟩, hI.keys⟩
 

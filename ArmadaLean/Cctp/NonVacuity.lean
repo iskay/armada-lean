@@ -166,7 +166,7 @@ theorem init0 {P : Policy} : (system C P).init σ0 := by
     · cases h; left; assumption
     · cases h
   have hwired : h0.Wired := by
-    refine ⟨rfl, by decide, ?_, ?_⟩
+    refine ⟨rfl, by decide, by simp [h0, circleAt, hubMT, router], ?_, ?_⟩
     · intro a ha
       simp only [h0, hub0, Option.some.injEq] at ha
       subst ha

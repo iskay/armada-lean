@@ -52,7 +52,7 @@ theorem no_double_spend (C : SoundCrypto) (σ : ReachableState (system C.crypto 
     | some x => simpa using hp x (List.mem_of_getLast? hl)
   obtain ⟨-, -, -, -, -, k, hk, -⟩ := id hValid
   have hKey := hI.keys _ _ hk
-  rw [hKey] at hk
+  rw [hKey.1] at hk
   obtain ⟨w, hC, hlive, hmatch, spent', hMark, hps'⟩ :=
     nullify_core C ⟨s.hub.pool, hI.pool, _, caller, tx, hValid, hk, ps', hNull⟩
   simp only at hps'

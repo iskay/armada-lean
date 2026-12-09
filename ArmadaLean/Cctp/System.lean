@@ -58,8 +58,14 @@ abbrev KeyPolicy := Shape → VKey → Prop
 /-- Every key allowed: the adversarial owner. -/
 def anyKey : KeyPolicy := fun _ _ => True
 
-/-- Only the ceremony key of the slot's own shape. -/
-def ceremonyOnly : KeyPolicy := fun sh k => k = .ceremony sh
+/-- A circuit shape the ceremony produced keys for: 1 to 8 inputs and 1 to 4 outputs (the
+    circuits `main_1x1` to `main_8x4` of armada-circuits; the bound PR #1's
+    `transact_value_conserved` needs, so the circuit's mod-`p` balance is an integer balance). -/
+def DeployedShape (sh : Shape) : Prop :=
+  1 ≤ sh.nullifiers ∧ sh.nullifiers ≤ 8 ∧ 1 ≤ sh.commitments ∧ sh.commitments ≤ 4
+
+/-- Only the ceremony key of the slot's own shape, for a shape the ceremony produced. -/
+def ceremonyOnly : KeyPolicy := fun sh k => k = .ceremony sh ∧ DeployedShape sh
 
 /-- The keys a hub owner step installs are allowed by `P`. -/
 def HubOwnerOp.KeyOK (P : KeyPolicy) : HubOwnerOp → Prop
@@ -85,11 +91,13 @@ def adversarial : Policy := ⟨anyKey, true, false⟩
 def honest : Policy := ⟨ceremonyOnly, false, true⟩
 
 /-- The hub is wired to Circle: its TokenMessenger is Circle's and distinct from Circle's
-    MessageTransmitter (finding N-1), its hook router is unset or a deployed router, and the pool
-    holds no USDC allowance to anyone (model sheet v2.1 §6 stage C, the wiring hypothesis). -/
+    MessageTransmitter (finding N-1), Circle's MessageTransmitter is not a router (two contracts
+    never share an address), its hook router is unset or a deployed router, and the pool holds no
+    USDC allowance to anyone (model sheet v2.1 §6 stage C, the wiring hypothesis). -/
 def HubChain.Wired (s : HubChain) : Prop :=
   s.hub.tokenMessenger = s.circle.tokenMessenger ∧
   s.circle.tokenMessenger ≠ s.circle.messageTransmitter ∧
+  s.routers s.circle.messageTransmitter = none ∧
   (∀ a, s.hub.hookRouter = some a → s.routers a ≠ none) ∧
   ∀ sp, s.ledger.allowance s.hub.usdc s.hub.self sp = 0
 
