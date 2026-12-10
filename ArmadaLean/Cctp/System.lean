@@ -23,8 +23,9 @@
   deployed hub may hold and the owner's `setVerificationKey` may install (`KeyPolicy`), and
   whether Circle may link a remote token to anything but the chain's own USDC, also inside
   callback frames, and whether the hub is wired to Circle (`HubChain.Wired`: its TokenMessenger
-  is Circle's, its hook router unset or a deployed router, the pool holding no USDC allowances,
-  and `setHookRouter` installing only a deployed router). `adversarial` is the adversarial owner
+  is Circle's, its hook router unset or a deployed router wired to Circle, the pool holding no
+  USDC allowances, distinct contract addresses, and `setHookRouter` installing only such a
+  router). `adversarial` is the adversarial owner
   and Circle (stages D and E, bug replays TRUST-02, DEBIT-01 and N-1); `honest` is the machine of
   stage C.
 
@@ -92,7 +93,8 @@ def honest : Policy := ⟨ceremonyOnly, false, true⟩
 
 /-- The hub is wired to Circle: its TokenMessenger is Circle's and distinct from Circle's
     MessageTransmitter (finding N-1), Circle's MessageTransmitter is not a router (two contracts
-    never share an address), its hook router is unset or a deployed router, the pool holds no
+    never share an address), its hook router is unset or a deployed router wired to Circle's
+    TokenMessenger (finding N-10), the pool holds no
     USDC allowance to anyone, and the pool's address is none of the other contracts that pay out
     tokens: the yield adapter, the vault, the gasless wrapper, Circle's minter and the Aave spoke
     (model sheet v2.1 §6 stage C, the wiring hypothesis). -/
@@ -100,14 +102,17 @@ def HubChain.Wired (s : HubChain) : Prop :=
   s.hub.tokenMessenger = s.circle.tokenMessenger ∧
   s.circle.tokenMessenger ≠ s.circle.messageTransmitter ∧
   s.routers s.circle.messageTransmitter = none ∧
-  (∀ a, s.hub.hookRouter = some a → s.routers a ≠ none) ∧
+  (∀ a, s.hub.hookRouter = some a →
+    ∃ rs, s.routers a = some rs ∧ rs.tokenMessenger = s.circle.tokenMessenger) ∧
   (∀ sp, s.ledger.allowance s.hub.usdc s.hub.self sp = 0) ∧
   s.hub.self ≠ s.yield.adapter.self ∧ s.hub.self ≠ s.yield.vault.self ∧
   s.hub.self ≠ s.gasless.self ∧ s.hub.self ≠ s.circle.minter ∧ s.hub.self ≠ s.yield.aave.spoke
 
-/-- A wired hub's owner installs only a deployed router as the hook router. -/
+/-- A wired hub's owner installs only a deployed router wired to Circle's TokenMessenger as the
+    hook router. -/
 def HubOwnerOp.HookOK (P : Policy) (s : HubChain) : HubOwnerOp → Prop
-  | .setHookRouter a => P.wired = true → s.routers a ≠ none
+  | .setHookRouter a => P.wired = true →
+      ∃ rs, s.routers a = some rs ∧ rs.tokenMessenger = s.circle.tokenMessenger
   | _ => True
 
 /-- A link of a remote token to local token `tok` on a chain whose USDC is `usdc` is allowed. -/

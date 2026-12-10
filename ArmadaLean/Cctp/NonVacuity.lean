@@ -171,7 +171,7 @@ theorem init0 {P : Policy} : (system C P).init σ0 := by
     · intro a ha
       simp only [h0, hub0, Option.some.injEq] at ha
       subst ha
-      simp [h0]
+      exact ⟨⟨router, hubMT, hubTM⟩, by simp [h0], rfl⟩
     · intro sp
       simp [h0, L0, hub0, usdc, hubPool, user, adapter]
   refine ⟨rfl, ?_, (fun _ _ h => by cases h), hlinks _ rfl, fun _ => hwired, rfl, ?_⟩
