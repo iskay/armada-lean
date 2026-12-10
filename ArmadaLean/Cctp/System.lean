@@ -96,8 +96,9 @@ def honest : Policy := ⟨ceremonyOnly, false, true⟩
     never share an address), its hook router is unset or a deployed router wired to Circle's
     TokenMessenger (finding N-10), the pool holds no
     USDC allowance to anyone, and the pool's address is none of the other contracts that pay out
-    tokens: the yield adapter, the vault, the gasless wrapper, Circle's minter and the Aave spoke
-    (model sheet v2.1 §6 stage C, the wiring hypothesis). -/
+    tokens: the yield adapter, the vault, the gasless wrapper, Circle's minter and the Aave spoke,
+    and Circle's TokenMessenger is not a router either (model sheet v2.1 §6 stage C, the wiring
+    hypothesis). -/
 def HubChain.Wired (s : HubChain) : Prop :=
   s.hub.tokenMessenger = s.circle.tokenMessenger ∧
   s.circle.tokenMessenger ≠ s.circle.messageTransmitter ∧
@@ -106,7 +107,8 @@ def HubChain.Wired (s : HubChain) : Prop :=
     ∃ rs, s.routers a = some rs ∧ rs.tokenMessenger = s.circle.tokenMessenger) ∧
   (∀ sp, s.ledger.allowance s.hub.usdc s.hub.self sp = 0) ∧
   s.hub.self ≠ s.yield.adapter.self ∧ s.hub.self ≠ s.yield.vault.self ∧
-  s.hub.self ≠ s.gasless.self ∧ s.hub.self ≠ s.circle.minter ∧ s.hub.self ≠ s.yield.aave.spoke
+  s.hub.self ≠ s.gasless.self ∧ s.hub.self ≠ s.circle.minter ∧ s.hub.self ≠ s.yield.aave.spoke ∧
+  s.routers s.circle.tokenMessenger = none
 
 /-- A wired hub's owner installs only a deployed router wired to Circle's TokenMessenger as the
     hook router. -/
