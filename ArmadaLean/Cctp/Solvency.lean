@@ -7,15 +7,12 @@
   2026-12-09 (`.context/phase3/batch2-statements.md`). The honest machine `system C.crypto honest`
   admits only ceremony keys in their own slots, Circle links remote tokens only to the chain's
   USDC, and the hub is wired to Circle (`HubChain.Wired`); every other owner power stays
-  adversarial. The rest of stage C is statement batch 3.
+  adversarial. The rest of stage C is statement batch 3. `usdc_solvent`'s proof is in
+  `ArmadaLean.Cctp.UsdcSlack`.
 -/
-import ArmadaLean.Cctp.HubInvariant
+import ArmadaLean.Cctp.UsdcSlack
 
 namespace ArmadaLean.Cctp
-
-/-- The value of the hub pool's live USDC notes. -/
-def HubChain.usdcNotes (s : HubChain) : Nat :=
-  ((s.hub.pool.live ⟨s.hub.usdc⟩).map (·.2.value)).sum
 
 /-- **USDC solvency.** On the honest machine, with sound proofs, in every reachable state, the
     value of the hub pool's live USDC notes is at most the USDC the pool holds: an inbound shield
@@ -26,7 +23,14 @@ def HubChain.usdcNotes (s : HubChain) : Nat :=
 theorem usdc_solvent (C : SoundCrypto) (σ : ReachableState (system C.crypto honest)) :
     σ.state.hub.current.usdcNotes ≤
       σ.state.hub.current.ledger.balance σ.state.hub.current.hub.usdc σ.state.hub.current.hub.self := by
-  sorry
+  obtain ⟨hs, hp⟩ := hub_log_solvent C σ
+  have h : Slack 0 σ.state.hub.current := by
+    unfold Chain.current
+    cases hl : σ.state.hub.pending.getLast? with
+    | none => simpa using hs.2
+    | some x => simpa using (hp x (List.mem_of_getLast? hl)).2
+  unfold Slack at h
+  simpa using h
 
 /-- **No double spend.** On the honest machine, with sound proofs, in every reachable state, any
     transaction the hub would accept spends distinct notes, each live, and afterwards none of them
