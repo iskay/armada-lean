@@ -38,6 +38,19 @@ def Spec.no_cross_path_replay : Prop :=
     Claim <|
     l.tx.bp ≠ a.tx.bp
 
+/-- **The `uniqueNonce` is irrelevant on chain.** The relayer of an accepted atomic unshield
+    may put any `uniqueNonce` in its burn (TransactModule.sol:251-253; CCTPTypes.sol:59-66):
+    every choice is accepted and leaves the same hub state, ledger and events; only the nonce
+    echoed in the burn's hook data differs. Its one effect is off-chain delivery matching
+    (finding CB-16). -/
+def Spec.uniqueNonce_irrelevant : Prop :=
+  ∀ {C : Crypto} (a : AcceptedAtomic C) (n : Term),
+    Claim <|
+    ∃ s'', a.s.AtomicUnshield a.caller a.txOrigin a.tx a.d a.recipient a.maxFee n
+        { a.burn with body := { a.burn.body with hookData := .unshield ⟨a.recipient, n⟩ },
+                      maxFee_lt := a.burn.maxFee_lt } a.decoded s'' ∧
+      s''.hub = a.s'.hub ∧ s''.ledger = a.s'.ledger ∧ s''.events = a.s'.events
+
 end ArmadaLean.Cctp
 
 #check_spec_bindings

@@ -50,6 +50,10 @@ import ArmadaLean.Cctp.Binding
 import ArmadaLean.Cctp.HubInvariant
 import ArmadaLean.Cctp.UsdcSlack
 import ArmadaLean.Cctp.Solvency
+import ArmadaLean.Cctp.Authentication
+import ArmadaLean.Cctp.AtMostOnce
+import ArmadaLean.Cctp.AdapterBinding
+import ArmadaLean.Cctp.CanHappen
 -- Nitro protocol specification (S1 ForceMove, S2 Nitro, S3 SATP); see docs/nitro-theorems.md
 import ArmadaLean.Nitro.Address
 import ArmadaLean.Nitro.Outcome

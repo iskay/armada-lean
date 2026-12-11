@@ -1,13 +1,14 @@
 -- ABOUTME: The atomic cross-chain unshield's binding: what a proof's public inputs pin down, and which path may pay it.
--- ABOUTME: A relayer cannot redirect an atomic unshield, and a NORMAL proof cannot pay out on both paths.
+-- ABOUTME: A relayer cannot redirect an atomic unshield, a NORMAL proof cannot pay out on both paths, and the free nonce is inert.
 /-
-  ArmadaLean.Cctp.Binding — the stage B pilot statements.
+  ArmadaLean.Cctp.Binding — the stage B pilot statements, and the unbound `uniqueNonce`.
 
   Design record: model sheet v2.1 §6 stage B, statement batch 1 (approved by Butters
-  2026-11-17, `.context/phase3/batch1-statements.md`). Both statements are about the hub's
-  step relations themselves, so they hold in every hub state, reachable or not, and under every
-  verification key: they say what a given proof's inputs pin down, not whether proofs are
-  honest (forgery belongs to stages C and E).
+  2026-11-17, `.context/phase3/batch1-statements.md`); `uniqueNonce_irrelevant` is statement
+  batch 3 (approved by Butters 2026-12-11, `.context/phase3/batch3-statements.md`). All three
+  statements are about the hub's step relations themselves, so they hold in every hub state,
+  reachable or not, and under every verification key: they say what a given proof's inputs pin
+  down, not whether proofs are honest (forgery belongs to stages C and E).
 -/
 import ArmadaLean.Cctp.HubTransact
 
@@ -98,5 +99,17 @@ theorem no_cross_path_replay {C : Crypto} (a : AcceptedAtomicNormal C) (l : Loca
   simp only [Option.some.injEq, Unshield.mk.injEq, HubTx.hashedNpk, a.normal, l.normal, reduceCtorEq,
     if_false] at h
   exact l.paid.1 (by rw [h.1, hNpk₁, hPool])
+
+/-- **The `uniqueNonce` is irrelevant on chain.** The relayer of an accepted atomic unshield
+    may put any `uniqueNonce` in its burn (TransactModule.sol:251-253; CCTPTypes.sol:59-66):
+    every choice is accepted and leaves the same hub state, ledger and events; only the nonce
+    echoed in the burn's hook data differs. Its one effect is off-chain delivery matching
+    (finding CB-16). -/
+theorem uniqueNonce_irrelevant {C : Crypto} (a : AcceptedAtomic C) (n : Term) :
+    ∃ s'', a.s.AtomicUnshield a.caller a.txOrigin a.tx a.d a.recipient a.maxFee n
+        { a.burn with body := { a.burn.body with hookData := .unshield ⟨a.recipient, n⟩ },
+                      maxFee_lt := a.burn.maxFee_lt } a.decoded s'' ∧
+      s''.hub = a.s'.hub ∧ s''.ledger = a.s'.ledger ∧ s''.events = a.s'.events := by
+  sorry
 
 end ArmadaLean.Cctp

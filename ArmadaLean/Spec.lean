@@ -3,7 +3,11 @@
   `scripts/convert_spec.py`.
 -/
 import ArmadaLean.Spec.BoundParams
+import ArmadaLean.Spec.Cctp.AdapterBinding
+import ArmadaLean.Spec.Cctp.AtMostOnce
+import ArmadaLean.Spec.Cctp.Authentication
 import ArmadaLean.Spec.Cctp.Binding
+import ArmadaLean.Spec.Cctp.CanHappen
 import ArmadaLean.Spec.Cctp.Invariants
 import ArmadaLean.Spec.Cctp.Solvency
 import ArmadaLean.Spec.Fee
