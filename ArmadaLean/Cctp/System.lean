@@ -25,7 +25,7 @@
   callback frames, and whether the hub is wired to Circle (`HubChain.Wired`: its TokenMessenger
   is Circle's, its hook router unset or a deployed router wired to Circle, the pool holding no
   USDC allowances, distinct contract addresses, and `setHookRouter` installing only such a
-  router). `adversarial` is the adversarial owner
+  router), every client chain likewise (`ClientChain.Wired`). `adversarial` is the adversarial owner
   and Circle (stages D and E, bug replays TRUST-02, DEBIT-01 and N-1); `honest` is the machine of
   stage C.
 
@@ -113,6 +113,24 @@ def HubChain.Wired (s : HubChain) : Prop :=
 /-- A wired hub's owner installs only a deployed router wired to Circle's TokenMessenger as the
     hook router. -/
 def HubOwnerOp.HookOK (P : Policy) (s : HubChain) : HubOwnerOp → Prop
+  | .setHookRouter a => P.wired = true →
+      ∃ rs, s.routers a = some rs ∧ rs.tokenMessenger = s.circle.tokenMessenger
+  | _ => True
+
+/-- A client chain is wired to Circle: its TokenMessenger is Circle's and distinct from Circle's
+    MessageTransmitter (the client-side twin of finding N-1), neither of Circle's two is a router,
+    and its hook router is unset or a deployed router wired to Circle's TokenMessenger (the
+    client-side twin of finding N-10). -/
+def ClientChain.Wired (s : ClientChain) : Prop :=
+  s.client.tokenMessenger = s.circle.tokenMessenger ∧
+  s.circle.tokenMessenger ≠ s.circle.messageTransmitter ∧
+  s.routers s.circle.messageTransmitter = none ∧ s.routers s.circle.tokenMessenger = none ∧
+  (∀ a, s.client.hookRouter = some a →
+    ∃ rs, s.routers a = some rs ∧ rs.tokenMessenger = s.circle.tokenMessenger)
+
+/-- A wired client's owner installs only a deployed router wired to Circle's TokenMessenger as
+    the hook router. -/
+def ClientOwnerOp.HookOK (P : Policy) (s : ClientChain) : ClientOwnerOp → Prop
   | .setHookRouter a => P.wired = true →
       ∃ rs, s.routers a = some rs ∧ rs.tokenMessenger = s.circle.tokenMessenger
   | _ => True
@@ -288,7 +306,7 @@ def ClientChain.Step (P : Policy) (ctx : Ctx) (s : ClientChain) : ClientTxn → 
   | .directReceive caller att => fun s' => s.Actor caller ∧ s.DirectReceive ctx.iris ctx.now caller att s'
   | .handlerCall caller finalized executed src body feeExecuted => fun s' =>
       s.Actor caller ∧ s.HandlerCall caller finalized executed src body feeExecuted s'
-  | .owner caller op => s.OwnerStep caller op
+  | .owner caller op => fun s' => op.HookOK P s ∧ s.OwnerStep caller op s'
   | .acceptOwnership caller => s.AcceptOwnership caller
   | .transfer caller t dst amt => fun s' => s.Actor caller ∧ s.TokenTransfer caller t dst amt s'
   | .transferFrom caller t src dst amt => fun s' => s.Actor caller ∧
@@ -410,7 +428,7 @@ def ClientChain.Fresh (s : ClientChain) : Prop :=
   s.client.wrapper.usedPermits = [] ∧ (∀ u, s.client.wrapper.nonces u = 0)
 
 /-- An initial system under policy `P`: every chain freshly deployed with nothing pending, the
-    hub's keys and every chain's token links allowed by `P`, the hub wired when `P` says so, each
+    hub's keys and every chain's token links allowed by `P`, every chain wired when `P` says so, each
     client chain at its own domain, none at the hub's, and no attestation issued. -/
 def System.Init {C : Crypto} (P : Policy) (σ : System C) : Prop :=
   σ.hub.pending = [] ∧ σ.hub.snapshot.Fresh ∧ σ.hub.snapshot.KeysOK P.keys ∧
@@ -418,7 +436,7 @@ def System.Init {C : Crypto} (P : Policy) (σ : System C) : Prop :=
   σ.iris.issued = [] ∧
   ∀ d c, σ.clients d = some c →
     c.pending = [] ∧ c.snapshot.Fresh ∧ c.snapshot.circle.LinksOK P c.snapshot.client.usdc ∧
-    c.snapshot.circle.domain = d ∧
+    (P.wired = true → c.snapshot.Wired) ∧ c.snapshot.circle.domain = d ∧
     d ≠ σ.hub.snapshot.circle.domain
 
 /-- The CCTP model's machine under policy `P` (`Machine`, `ArmadaLean/Machine.lean`). -/

@@ -185,7 +185,8 @@ theorem init0 {P : Policy} : (system C P).init σ0 := by
     simp only [σ0] at h
     split at h
     · cases h; subst_vars
-      refine ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩, hlinks _ rfl, rfl, by decide⟩
+      refine ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl⟩, hlinks _ rfl,
+        fun _ => ⟨rfl, by decide, rfl, rfl, fun _ h => by cases h⟩, rfl, by decide⟩
     · cases h
 
 
